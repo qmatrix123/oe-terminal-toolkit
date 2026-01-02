@@ -195,19 +195,21 @@ function TerminalQuery() {
                 const manualRecs = manualByTerminal[terminal] || [];
 
                 if (dbRecs.length > 0) {
-                    const firstRec = dbRecs[0];
-                    const matchResult = matchToolNumbers(firstRec.tool_number, currentToolHeads);
-                    combined.push({
-                        key: `terminal-${terminal}`,
-                        terminal,
-                        tool_number: firstRec.tool_number,
-                        file_name: firstRec.file_name,
-                        file_path: firstRec.file_path,
-                        extraction_time: firstRec.extraction_time,
-                        source: "database",
-                        manualEntries: manualRecs,
-                        local_tool_number: matchResult.local_tool_number,
-                        match_status: matchResult.match_status,
+                    // Create a row for each database record
+                    dbRecs.forEach((rec, index) => {
+                        const matchResult = matchToolNumbers(rec.tool_number, currentToolHeads);
+                        combined.push({
+                            key: `terminal-${terminal}-${index}`,
+                            terminal,
+                            tool_number: rec.tool_number,
+                            file_name: rec.file_name,
+                            file_path: rec.file_path,
+                            extraction_time: rec.extraction_time,
+                            source: "database",
+                            manualEntries: index === 0 ? manualRecs : [], // Only show manual entries on first row
+                            local_tool_number: matchResult.local_tool_number,
+                            match_status: matchResult.match_status,
+                        });
                     });
                 } else if (manualRecs.length > 0) {
                     combined.push({
