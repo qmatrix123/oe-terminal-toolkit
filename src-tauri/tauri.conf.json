@@ -14,11 +14,26 @@
       {
         "title": "oe-terminal-toolkit",
         "width": 800,
-        "height": 600
+        "height": 600,
+        "maximized": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "capabilities": [
+        {
+          "identifier": "main-capability",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:default",
+            "dialog:allow-save",
+            "fs:allow-write-file",
+            "fs:allow-read-file"
+          ]
+        }
+      ]
     }
   },
   "bundle": {
@@ -30,6 +45,9 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "resources": [
+      "config.json"
     ]
   }
 }
