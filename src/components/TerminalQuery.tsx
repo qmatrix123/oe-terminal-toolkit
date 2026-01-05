@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile } from "@tauri-apps/plugin-fs";
+import { writeFile, readFile } from "@tauri-apps/plugin-fs";
 import {
     Layout,
     Input,
@@ -13,6 +13,8 @@ import {
     Form,
     Modal,
     Popconfirm,
+    Drawer,
+    Spin,
 } from "antd";
 import {
     SearchOutlined,
@@ -23,9 +25,16 @@ import {
     EditOutlined,
     CheckCircleOutlined,
     CloseCircleOutlined,
+    LeftOutlined,
+    RightOutlined,
+    FullscreenOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import * as XLSX from "xlsx";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorker from "pdfjs-dist/build/pdf.worker.mjs?url";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
 const { Sider, Content } = Layout;
 const { TextArea } = Input;
@@ -74,8 +83,57 @@ function TerminalQuery() {
     const [currentTerminal, setCurrentTerminal] = useState<string>("");
     const [form] = Form.useForm();
 
-    // PDF loading state
+    // PDF preview state
+    const [pdfDrawerVisible, setPdfDrawerVisible] = useState(false);
+    const [pdfFile, setPdfFile] = useState<Uint8Array | null>(null);
+    const [pdfFileName, setPdfFileName] = useState("");
     const [pdfLoading, setPdfLoading] = useState(false);
+    const [numPages, setNumPages] = useState<number>(0);
+    const [pdfDoc, setPdfDoc] = useState<any>(null);
+    const [pdfError, setPdfError] = useState<string | null>(null);
+
+    const PdfPage = ({ pdfDoc, pageNumber, scale = 1.5 }: { pdfDoc: any; pageNumber: number; scale?: number }) => {
+        const canvasRef = useRef<HTMLCanvasElement>(null);
+
+        useEffect(() => {
+            if (!pdfDoc || !canvasRef.current) return;
+
+            const renderPage = async () => {
+                try {
+                    const page = await pdfDoc.getPage(pageNumber);
+                    const canvas = canvasRef.current;
+                    if (!canvas) return;
+
+                    const viewport = page.getViewport({ scale });
+                    canvas.height = viewport.height;
+                    canvas.width = viewport.width;
+
+                    const renderContext = {
+                        canvasContext: canvas.getContext('2d')!,
+                        viewport: viewport,
+                    };
+
+                    await page.render(renderContext).promise;
+                } catch (err) {
+                    console.error('Error rendering page:', err);
+                }
+            };
+
+            renderPage();
+        }, [pdfDoc, pageNumber, scale]);
+
+        return (
+            <canvas
+                ref={canvasRef}
+                style={{
+                    maxWidth: '100%',
+                    height: 'auto',
+                    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                    marginBottom: 16,
+                }}
+            />
+        );
+    };
 
     // Load local tool heads
     const loadLocalToolHeads = async (): Promise<Set<string>> => {
@@ -256,13 +314,35 @@ function TerminalQuery() {
     const handlePreviewPDF = async (filePath: string, fileName: string) => {
         try {
             setPdfLoading(true);
-            await invoke('open_pdf', { filePath });
+            setPdfFileName(fileName);
+            setPdfDrawerVisible(true);
+            setPdfError(null);
+
+            const fileData = await readFile(filePath);
+            setPdfFile(fileData);
+
+            const loadingTask = pdfjsLib.getDocument({ data: fileData });
+            const pdf = await loadingTask.promise;
+            setPdfDoc(pdf);
+            setNumPages(pdf.numPages);
         } catch (err) {
             message.error(`打开PDF失败: ${err}`);
             console.error(err);
+            setPdfError(String(err));
+            setPdfDrawerVisible(false);
         } finally {
             setPdfLoading(false);
         }
+    };
+
+    const closePdfDrawer = () => {
+        setPdfDrawerVisible(false);
+        setPdfFile(null);
+        setPdfFile(null);
+        setPdfFileName("");
+        setNumPages(0);
+        setPdfDoc(null);
+        setPdfError(null);
     };
 
     const handleExportExcel = async () => {
@@ -793,6 +873,81 @@ function TerminalQuery() {
                     locale={{ emptyText: "暂无数据,请先输入端子号并查询" }}
                 />
             </Content>
+
+            {/* PDF Preview Drawer */}
+            <Drawer
+                title={
+                    <div
+                        style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                        }}
+                    >
+                        <span>PDF预览 - {pdfFileName}</span>
+                        <Button
+                            type="text"
+                            icon={<CloseCircleOutlined />}
+                            onClick={closePdfDrawer}
+                        />
+                    </div>
+                }
+                placement="right"
+                width="50%"
+                open={pdfDrawerVisible}
+                onClose={closePdfDrawer}
+                closable={false}
+                styles={{ body: { padding: 0, backgroundColor: "#f5f5f5" } }}
+            >
+                {pdfLoading ? (
+                    <div
+                        style={{
+                            display: "flex",
+                            justifyContent: "center",
+                            alignItems: "center",
+                            height: "100%",
+                        }}
+                    >
+                        <Spin size="large" tip="加载PDF中..." />
+                    </div>
+                ) : pdfFile ? (
+                    <div
+                        style={{
+                            flex: 1,
+                            overflow: "auto",
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            padding: 16,
+                        }}
+                    >
+                        {pdfDoc ? (
+                            Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => (
+                                <PdfPage key={pageNum} pdfDoc={pdfDoc} pageNumber={pageNum} />
+                            ))
+                        ) : (
+                            <div style={{ textAlign: "center", padding: 50, color: "#999" }}>
+                                暂无PDF内容
+                            </div>
+                        )}
+                    </div>
+                ) : pdfError ? (
+                    <div
+                        style={{
+                            display: "flex",
+                            justifyContent: "center",
+                            alignItems: "center",
+                            height: "100%",
+                            color: "#ff4d4f",
+                        }}
+                    >
+                        <div style={{ textAlign: "center" }}>
+                            <p style={{ fontSize: 16, marginBottom: 8 }}>加载PDF失败</p>
+                            <p style={{ fontSize: 12, color: "#999" }}>{pdfError}</p>
+                        </div>
+                    </div>
+                ) : null}
+            </Drawer>
 
             {/* Manual Entry Modal */}
             <Modal
