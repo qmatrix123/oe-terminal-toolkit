@@ -25,9 +25,7 @@ import {
     EditOutlined,
     CheckCircleOutlined,
     CloseCircleOutlined,
-    LeftOutlined,
-    RightOutlined,
-    FullscreenOutlined,
+    HistoryOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import * as XLSX from "xlsx";
@@ -56,6 +54,14 @@ interface ManualToolEntry {
     tool_number: string;
     wire_gauge: string | null;
     created_at: string;
+}
+
+interface QueryLog {
+    id: number;
+    query_time: string;
+    username: string;
+    terminals: string;
+    result_count: number;
 }
 
 interface CombinedRecord {
@@ -91,6 +97,11 @@ function TerminalQuery() {
     const [numPages, setNumPages] = useState<number>(0);
     const [pdfDoc, setPdfDoc] = useState<any>(null);
     const [pdfError, setPdfError] = useState<string | null>(null);
+
+    // Logs drawer state
+    const [logsDrawerVisible, setLogsDrawerVisible] = useState(false);
+    const [logs, setLogs] = useState<QueryLog[]>([]);
+    const [logsLoading, setLogsLoading] = useState(false);
 
     const PdfPage = ({ pdfDoc, pageNumber, scale = 1.5 }: { pdfDoc: any; pageNumber: number; scale?: number }) => {
         const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -343,6 +354,28 @@ function TerminalQuery() {
         setNumPages(0);
         setPdfDoc(null);
         setPdfError(null);
+    };
+
+    const loadLogs = async () => {
+        setLogsLoading(true);
+        try {
+            const queryLogs: QueryLog[] = await invoke("get_query_logs", { limit: 100 });
+            setLogs(queryLogs);
+        } catch (err) {
+            message.error(`加载日志失败: ${err}`);
+            console.error(err);
+        } finally {
+            setLogsLoading(false);
+        }
+    };
+
+    const openLogsDrawer = () => {
+        setLogsDrawerVisible(true);
+        loadLogs();
+    };
+
+    const closeLogsDrawer = () => {
+        setLogsDrawerVisible(false);
     };
 
     const handleExportExcel = async () => {
@@ -817,6 +850,13 @@ function TerminalQuery() {
                                 导出Excel
                             </Button>
                             <Button
+                            icon={<HistoryOutlined />}
+                            onClick={openLogsDrawer}
+                            block
+                        >
+                            查看日志
+                        </Button>
+                        <Button
                                 icon={<EditOutlined />}
                                 onClick={handleOpenExcel}
                                 block
@@ -825,22 +865,6 @@ function TerminalQuery() {
                             </Button>
                         </Space>
                     </Form.Item>
-
-                    {results.length > 0 && (
-                        <div style={{ fontSize: "0.9em", color: "#666" }}>
-                            共 <strong>{results.length}</strong> 个端子
-                            <br />
-                            找到:{" "}
-                            <strong style={{ color: "#52c41a" }}>
-                                {results.filter((r) => r.source !== "not_found").length}
-                            </strong>
-                            <br />
-                            未找到:{" "}
-                            <strong style={{ color: "#ff4d4f" }}>
-                                {results.filter((r) => r.source === "not_found").length}
-                            </strong>
-                        </div>
-                    )}
                 </Form>
             </Sider>
 
@@ -860,9 +884,9 @@ function TerminalQuery() {
                             setExpandedRowKeys(keys as string[]),
                         rowExpandable: (record) =>
                             Boolean(
-                                !record.tool_number || // Missing tool number
-                                (record.tool_number && record.tool_number.includes(",")) || // Multiple tool numbers
-                                (record.manualEntries && record.manualEntries.length > 0) // Has manual entries
+                                !record.tool_number ||
+                                (record.tool_number && record.tool_number.includes(",")) ||
+                                (record.manualEntries && record.manualEntries.length > 0)
                             ),
                     }}
                     rowClassName={(record) =>
@@ -873,6 +897,55 @@ function TerminalQuery() {
                     locale={{ emptyText: "暂无数据,请先输入端子号并查询" }}
                 />
             </Content>
+
+            {/* Logs Drawer */}
+            <Drawer
+                title="查询日志"
+                placement="right"
+                width="40%"
+                open={logsDrawerVisible}
+                onClose={closeLogsDrawer}
+            >
+                <Spin spinning={logsLoading}>
+                    <Table
+                        columns={[
+                            {
+                                title: "查询时间",
+                                dataIndex: "query_time",
+                                key: "query_time",
+                                width: 180,
+                            },
+                            {
+                                title: "用户",
+                                dataIndex: "username",
+                                key: "username",
+                                width: 150,
+                            },
+                            {
+                                title: "端子号",
+                                dataIndex: "terminals",
+                                key: "terminals",
+                                ellipsis: true,
+                            },
+                            {
+                                title: "结果数",
+                                dataIndex: "result_count",
+                                key: "result_count",
+                                width: 80,
+                                align: "center" as const,
+                            },
+                        ]}
+                        dataSource={logs}
+                        rowKey="id"
+                        pagination={{
+                            pageSize: 10,
+                            showSizeChanger: true,
+                            showTotal: (total) => `共 ${total} 条记录`,
+                        }}
+                        locale={{ emptyText: "暂无日志" }}
+                    />
+                </Spin>
+            </Drawer>
 
             {/* PDF Preview Drawer */}
             <Drawer

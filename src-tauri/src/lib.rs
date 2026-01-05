@@ -2,11 +2,12 @@ mod db;
 mod manual_entries;
 
 use calamine::{open_workbook, Reader, Xlsx};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use std::collections::HashSet;
 use std::fs;
 use tauri::{Manager, State};
+use whoami::username;
 
 #[derive(Deserialize)]
 struct Config {
@@ -26,9 +27,20 @@ async fn query_terminals(
     pool: State<'_, SqlitePool>,
     tool_numbers: Vec<String>,
 ) -> Result<Vec<db::ToolExtractionRecord>, String> {
-    db::query_terminals_by_terminal_numbers(&pool, tool_numbers)
+    let records = db::query_terminals_by_terminal_numbers(&pool, tool_numbers.clone())
         .await
-        .map_err(|e| format!("Database error: {}", e))
+        .map_err(|e| format!("Database error: {}", e))?;
+
+    let current_user = username();
+    let terminals_str = tool_numbers.join(", ");
+    let _ = db::add_query_log(
+        &pool,
+        current_user,
+        terminals_str,
+        records.len() as i64,
+    ).await;
+
+    Ok(records)
 }
 
 #[tauri::command]
@@ -86,6 +98,17 @@ async fn update_manual_entry(
     manual_entries::update_manual_entry(&pool, id, tool_number, wire_gauge)
         .await
         .map_err(|e| format!("Database error: {}", e))
+}
+
+#[tauri::command]
+async fn get_query_logs(
+    pool: State<'_, SqlitePool>,
+    limit: Option<i64>,
+) -> Result<Vec<db::QueryLog>, String> {
+    let logs = db::get_query_logs(&pool, limit)
+        .await
+        .map_err(|e| format!("Database error: {}", e))?;
+    Ok(logs)
 }
 
 #[tauri::command]
@@ -223,6 +246,11 @@ pub fn run() {
                     .await
                     .expect("Failed to initialize manual entries table");
 
+                // Initialize query logs table
+                db::init_query_logs_table(&pool)
+                    .await
+                    .expect("Failed to initialize query logs table");
+
                 // Store the pool in app state
                 app.manage(pool);
             });
@@ -237,6 +265,7 @@ pub fn run() {
             get_manual_entries_batch,
             delete_manual_entry,
             update_manual_entry,
+            get_query_logs,
             open_pdf,
             open_excel_file,
             get_local_tool_heads
