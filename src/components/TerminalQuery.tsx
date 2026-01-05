@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile, readFile } from "@tauri-apps/plugin-fs";
+import { writeFile } from "@tauri-apps/plugin-fs";
 import {
     Layout,
     Input,
@@ -13,8 +13,6 @@ import {
     Form,
     Modal,
     Popconfirm,
-    Drawer,
-    Spin,
 } from "antd";
 import {
     SearchOutlined,
@@ -23,20 +21,11 @@ import {
     PlusOutlined,
     DeleteOutlined,
     EditOutlined,
-    CloseOutlined,
-    LeftOutlined,
-    RightOutlined,
     CheckCircleOutlined,
     CloseCircleOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import * as XLSX from "xlsx";
-import { Document, Page, pdfjs } from "react-pdf";
-import "react-pdf/dist/Page/AnnotationLayer.css";
-import "react-pdf/dist/Page/TextLayer.css";
-
-// Configure PDF.js worker
-pdfjs.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.js`;
 
 const { Sider, Content } = Layout;
 const { TextArea } = Input;
@@ -85,13 +74,8 @@ function TerminalQuery() {
     const [currentTerminal, setCurrentTerminal] = useState<string>("");
     const [form] = Form.useForm();
 
-    // PDF preview state
-    const [pdfDrawerVisible, setPdfDrawerVisible] = useState(false);
-    const [pdfFile, setPdfFile] = useState<Uint8Array | null>(null);
-    const [pdfFileName, setPdfFileName] = useState("");
+    // PDF loading state
     const [pdfLoading, setPdfLoading] = useState(false);
-    const [pageNumber, setPageNumber] = useState<number>(1);
-    const [numPages, setNumPages] = useState<number>(0);
 
     // Load local tool heads
     const loadLocalToolHeads = async (): Promise<Set<string>> => {
@@ -272,32 +256,13 @@ function TerminalQuery() {
     const handlePreviewPDF = async (filePath: string, fileName: string) => {
         try {
             setPdfLoading(true);
-            setPdfFileName(fileName);
-            setPdfDrawerVisible(true);
-
-            // Read PDF file
-            const fileData = await readFile(filePath);
-            setPdfFile(fileData);
-            setPageNumber(1);
+            await invoke('open_pdf', { filePath });
         } catch (err) {
             message.error(`打开PDF失败: ${err}`);
             console.error(err);
-            setPdfDrawerVisible(false);
         } finally {
             setPdfLoading(false);
         }
-    };
-
-    const closePdfDrawer = () => {
-        setPdfDrawerVisible(false);
-        setPdfFile(null);
-        setPdfFileName("");
-        setNumPages(0);
-        setPageNumber(1);
-    };
-
-    const onDocumentLoadSuccess = ({ numPages }: { numPages: number }) => {
-        setNumPages(numPages);
     };
 
     const handleExportExcel = async () => {
@@ -828,119 +793,6 @@ function TerminalQuery() {
                     locale={{ emptyText: "暂无数据,请先输入端子号并查询" }}
                 />
             </Content>
-
-            {/* PDF Preview Drawer */}
-            <Drawer
-                title={
-                    <div
-                        style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                        }}
-                    >
-                        <span>PDF预览 - {pdfFileName}</span>
-                        <Button
-                            type="text"
-                            icon={<CloseOutlined />}
-                            onClick={closePdfDrawer}
-                        />
-                    </div>
-                }
-                placement="right"
-                width={700}
-                open={pdfDrawerVisible}
-                onClose={closePdfDrawer}
-                closable={false}
-                styles={{ body: { padding: 0, backgroundColor: "#f5f5f5" } }}
-            >
-                {pdfLoading ? (
-                    <div
-                        style={{
-                            display: "flex",
-                            justifyContent: "center",
-                            alignItems: "center",
-                            height: "100%",
-                        }}
-                    >
-                        <Spin size="large" tip="加载PDF中..." />
-                    </div>
-                ) : pdfFile ? (
-                    <div
-                        style={{
-                            height: "100%",
-                            display: "flex",
-                            flexDirection: "column",
-                        }}
-                    >
-                        {/* PDF Navigation */}
-                        <div
-                            style={{
-                                padding: "12px 16px",
-                                backgroundColor: "#fff",
-                                borderBottom: "1px solid #f0f0f0",
-                                display: "flex",
-                                justifyContent: "center",
-                                alignItems: "center",
-                                gap: 16,
-                            }}
-                        >
-                            <Button
-                                icon={<LeftOutlined />}
-                                onClick={() => setPageNumber((prev) => Math.max(prev - 1, 1))}
-                                disabled={pageNumber <= 1}
-                            >
-                                上一页
-                            </Button>
-                            <span>
-                                第 {pageNumber} / {numPages} 页
-                            </span>
-                            <Button
-                                icon={<RightOutlined />}
-                                onClick={() =>
-                                    setPageNumber((prev) => Math.min(prev + 1, numPages))
-                                }
-                                disabled={pageNumber >= numPages}
-                            >
-                                下一页
-                            </Button>
-                        </div>
-
-                        {/* PDF Viewer */}
-                        <div
-                            style={{
-                                flex: 1,
-                                overflow: "auto",
-                                display: "flex",
-                                justifyContent: "center",
-                                padding: 16,
-                            }}
-                        >
-                            <Document
-                                file={{ data: pdfFile }}
-                                onLoadSuccess={onDocumentLoadSuccess}
-                                loading={
-                                    <div style={{ textAlign: "center", padding: 50 }}>
-                                        <Spin size="large" />
-                                    </div>
-                                }
-                                error={
-                                    <div style={{ textAlign: "center", padding: 50 }}>
-                                        加载PDF失败
-                                    </div>
-                                }
-                            >
-                                <Page
-                                    pageNumber={pageNumber}
-                                    width={650}
-                                    renderTextLayer={true}
-                                    renderAnnotationLayer={true}
-                                />
-                            </Document>
-                        </div>
-                    </div>
-                ) : null}
-            </Drawer>
 
             {/* Manual Entry Modal */}
             <Modal

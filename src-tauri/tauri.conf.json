@@ -32,13 +32,15 @@
             "fs:default",
             "fs:allow-write-file",
             "fs:allow-read-file",
-            "fs:allow-read-text-file"
-          ],
-          "scope": {
-            "allow": [
-              "**"
-            ]
-          }
+            "fs:allow-read-text-file",
+            {
+              "identifier": "fs:scope",
+              "allow": [
+                "O:\\**",
+                "**"
+              ]
+            }
+          ]
         }
       ]
     }
